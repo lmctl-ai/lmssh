@@ -44,6 +44,22 @@ int askpass(const std::string &prompt) {
   return 0;
 }
 
+int report_ok(const std::string &result_json = "null") {
+  std::cout << "{\"ok\": true, \"result\": " << result_json << "}" << std::endl;
+  return 0;
+}
+
+int report_error(const std::string &phase, const dslvm::Error &e) {
+  std::cout << "{\"ok\": false, \"phase\": " << dslvm::json_escape(phase) << ", \"code\": " << dslvm::json_escape(e.code)
+            << ", \"message\": " << dslvm::json_escape(e.what());
+  if (e.has_location) {
+    std::cout << ", \"line\": " << e.line;
+    if (e.has_column) std::cout << ", \"column\": " << e.column;
+  }
+  std::cout << "}" << std::endl;
+  return e.code == "APP_FAIL" ? 4 : 3;
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -124,17 +140,20 @@ int main(int argc, char **argv) {
     try {
       programs.push_back(dslvm::Program::load(dslvm::read_file(argv[i]), schema, reg));
     } catch (const dslvm::Error &error) {
-      return dslvm::report_error("load", error);
+      return report_error("load", error);
     }
   }
+  dslvm::ResultSink sink;
+  reg.set_result_sink(&sink);
   for (const auto &program : programs) {
+    sink.reset();
     try {
       program.run(context, reg);
     } catch (const dslvm::Error &error) {
       host.shutdown();
-      return dslvm::report_error("run", error);
+      return report_error("run", error);
     }
-    dslvm::report_ok();
+    report_ok(sink.written() ? sink.json() : "null");
   }
   host.shutdown();
   return 0;

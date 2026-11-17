@@ -25,6 +25,7 @@ cmake --build build --parallel 4      # Build binary at build/lmssh
 | [06-ci-release.md](06-ci-release.md) | GitHub Actions matrix, platform targets, and release procedure |
 | [07-open-items.md](07-open-items.md) | Backlog, Windows port ideas, agent forwarding, FIDO support |
 | [07-sdk-catalog.md](07-sdk-catalog.md) | Shared SDK catalogs, collection arena, and std schema merge rules |
+| [08-std-rest-and-cli-interfaces.md](08-std-rest-and-cli-interfaces.md) | `lmcode_std_v3` (226 signatures) standard REST/CLI interfaces (`RestGet`..`RestOptions`, `RestHandler`, `CliCommand`, `CliOption`, `rest_config`, `rest_route`, `rest_serve`, `rest_cli`) |
 
 ## SDK pin and sync
 

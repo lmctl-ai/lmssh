@@ -105,7 +105,7 @@ import sys
 work=Path(sys.argv[1])
 registry=set((work/'registry-signatures.txt').read_text().splitlines())
 standard=set((work/'standard-signatures.txt').read_text().splitlines())
-assert len(standard)==206, len(standard)
+assert len(standard)==226, len(standard)
 (work/'host-signatures.txt').write_bytes(''.join(line+'\n' for line in sorted(registry-standard)).encode('utf-8'))
 PYHOST
 diff -u <("$LMSCRIPT" --lmcode-signatures schema/lmssh.dsl.json --without-std) "$WORK/host-signatures.txt" || fail "host-only registry/compiler signatures differ"
@@ -358,4 +358,39 @@ if [ "$E2E" = 1 ]; then
 else
   echo "skip: end-to-end checks need an sshd (none usable here)"
 fi
+
+# ---- lmcode std REST endpoints and stateless CLI (RestGet, CliCommand, CliOption, rest_cli) ----
+cat > "$WORK/std-rest-cli.lms" <<EOF
+program = _lmcode_ schema="$HERE/schema/lmssh.dsl.json";
+@"--comment"
+fn opt_comment(x: RestExchange) -> void implements CliOption {
+  x.set("comment", x.query("comment"));
+}
+
+@"keygen"
+fn cmd_keygen(x: RestExchange) -> void implements CliCommand {
+  let dir = io.temp_dir();
+  let k = keys.generate(dir + "/rest-key", x.body(), x.get("comment"), "");
+  x.send(k.type() + ":" + k.comment() + ":" + str(k.bits()));
+}
+
+@"/keys/ed25519"
+fn get_ed25519(x: RestExchange) -> void implements RestGet {
+  let dir = io.temp_dir();
+  let k = keys.generate(dir + "/get-key", "ed25519", "rest@lmssh", "");
+  x.json("{\"type\":\"" + k.type() + "\",\"bits\":" + str(k.bits()) + "}");
+}
+
+rest_config("session", "global");
+io.print("cli_out=" + rest_cli(str_split("--comment=cli@lmssh keygen -- ed25519", " ")));
+io.print("get_out=" + rest_cli(str_split("/keys/ed25519", " ")));
+end _lmcode_
+EOF
+COMPILER_MOD="${LMCODE_COMPILER_MODULE:-$(python3 -c 'import pathlib,sys;print(pathlib.Path(sys.argv[1]).resolve().parent.parent/"dist/dsl.js")' "$LMSCRIPT")}"
+LMCODE_COMPILER_MODULE="$COMPILER_MOD" node scripts/compile-lmcode-fixture.mjs "$WORK/std-rest-cli.lms" "$WORK/std-rest-cli.dslb" || fail "std-rest-cli compile"
+out="$("$HOST" --lmcode "$WORK/std-rest-cli.dslb")" || fail "std-rest-cli run"
+expect_contains "$out" "cli_out=ed25519:cli@lmssh:256" "std-rest-cli cli_out"
+expect_contains "$out" 'get_out={"type":"ed25519","bits":256}' "std-rest-cli get_out"
+ok "lmcode std REST endpoints and stateless CLI (RestGet, CliCommand, CliOption, rest_cli)"
+
 echo "PASS: $pass checks"

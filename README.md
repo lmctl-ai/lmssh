@@ -70,6 +70,37 @@ sources. Maintainers can regenerate one with a current mono build:
 
 The API covers sessions (`exec`, `output`, `put`, `get`, `put_dir`, `get_dir`, `cat`, `write`, `ls`, `exists`, `mkdir`, `rm`, `rename`, raw `sftp` batches), parallel fan-out over many hosts, jump hosts, connection reuse, timeouts, password and passphrase prompts, key generation, fingerprints, certificates, signatures, `known_hosts` maintenance, and a small `io` and `report` toolbox. See [durable-memory/04-api.md](durable-memory/04-api.md) for the reference and [examples/](examples/) for compile-only lmcode sources.
 
+### Standard REST Endpoints and Stateless CLI in `lmcode`
+
+Because `lmssh` embeds the canonical `lmcode` standard library (`lmcode_std_v3`, 226 signatures), scripts can also define REST endpoints (`RestGet`, `RestPost`, `RestPut`, `RestDelete`, `RestPatch`, `RestHead`, `RestOptions`, `RestHandler`) and stateless CLI commands/options (`CliCommand`, `CliOption`) with `@"..."` path annotations and dispatch them via `rest_serve()`, `rest_route(...)`, `rest_config(...)`, or `rest_cli(args)`:
+
+```lms
+program = _lmcode_ schema="schema/lmssh.host.json";
+  @"--comment"
+  fn opt_comment(x: RestExchange) -> void implements CliOption {
+    x.set("comment", x.query("comment"));
+  }
+
+  @"keygen"
+  fn cmd_keygen(x: RestExchange) -> void implements CliCommand {
+    let dir = io.temp_dir();
+    let k = keys.generate(dir + "/rest-key", x.body(), x.get("comment"), "");
+    x.send(k.type() + ":" + k.comment() + ":" + str(k.bits()));
+  }
+
+  @"/keys/ed25519"
+  fn get_ed25519(x: RestExchange) -> void implements RestGet {
+    let dir = io.temp_dir();
+    let k = keys.generate(dir + "/get-key", "ed25519", "rest@lmssh", "");
+    x.json("{\"type\":\"" + k.type() + "\",\"bits\":" + str(k.bits()) + "}");
+  }
+
+  rest_config("session", "global");
+  io.print("cli_out=" + rest_cli(str_split("--comment=cli@lmssh keygen -- ed25519", " ")));
+  io.print("get_out=" + rest_cli(str_split("/keys/ed25519", " ")));
+end _lmcode_
+```
+
 The prompt recipe uses the pure `args_parse` option parser. Use an lmscript
 compiler that includes `args_parse` support; older published compiler versions
 do not recognize that function.
