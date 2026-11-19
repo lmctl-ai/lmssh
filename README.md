@@ -1,5 +1,7 @@
 # lmssh
 
+**Documentation:** [Quick reference](https://www.lmctl.com/tools/lmssh/) · [LLM skill](https://www.lmctl.com/tools/lmssh/skill.html) · [Guide](https://www.lmctl.com/tools/lmssh/guide.html) · [Reference](https://www.lmctl.com/tools/lmssh/reference.html)
+
 **lmssh is one static executable that carries OpenSSH's `ssh`, `sftp`, `scp` and `ssh-keygen` clients and lets scripts drive them.** It is built for automation: write an [lmscript](https://lmctl.com/tools/lmscript/skill.html) `_lmcode_` program that runs commands on a fleet, moves files, rotates keys or signs artifacts, compile it with the compiler-library fixture tool, and run it with `lmssh --lmcode`. No OpenSSH installation, no libraries, nothing else to deploy.
 
 [![CI](https://github.com/lmctl-ai/lmssh/actions/workflows/ci.yml/badge.svg)](https://github.com/lmctl-ai/lmssh/actions/workflows/ci.yml)
