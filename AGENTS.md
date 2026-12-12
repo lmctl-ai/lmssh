@@ -2,6 +2,13 @@
 
 lmssh is one static executable that carries OpenSSH's ssh, sftp, scp and ssh-keygen clients and lets lmscript `_lmcode_` programs drive them (C/C++, CMake).
 
+## Relationships
+
+```repo-map
+repo: lmctl-ai/lmssh
+depends_on: lmctl-ai/lmcode-cpp   # sdk.lock pin
+```
+
 ## Start here
 
 Read `durable-memory/index.md` first (60-second takeover, document map, SDK pin). Then `README.md`.
