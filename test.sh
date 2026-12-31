@@ -165,8 +165,23 @@ expect_contains "$OUT" "X42" "string catalog"
 expect_contains "$OUT" 'kind file:3: line1\nline2' "report text escapes"
 expect_contains "$OUT" '"count":1' "report json"
 expect_contains "$OUT" "refusing to overwrite" "no clobber"
-expect_contains "$OUT" '"ok": false' "error result line"
+expect_contains "$OUT" '"ok":false' "error result line"
+expect_contains "$OUT" 'LMCODE_RETURN_BEGIN' "framed return envelope"
 ok "keys / io / strings / report work; an existing key is never overwritten"
+
+cat > "$WORK/run-lmcode-envelope.lms" <<LMS
+p = _lmcode_ cli="$HOST";
+  let v = str_len("envelope");
+  lmcode_return_put("len", v);
+end _lmcode_
+r = run_lmcode(p, {command: ["$HOST", "--lmcode", "\$DSLFILE"]});
+assert(r.ok, "run_lmcode failed: " + json_stringify(r));
+assert(r.result.len == 8, "expected len=8");
+println("envelope-ok:" + json_stringify(r.result.len));
+LMS
+env_out="$("$LMSCRIPT" "$WORK/run-lmcode-envelope.lms" 2>&1)" || fail "run_lmcode envelope check: $env_out"
+expect_contains "$env_out" "envelope-ok:8" "run_lmcode envelope result"
+ok "run_lmcode terminal invocation envelope round-trips cleanly"
 
 lmcode sigs A1
 [ "$RC" = 4 ] || fail "io.fail must exit 4 (rc=$RC)"; expect_contains "$OUT" "custom verdict A1" "io.fail message"

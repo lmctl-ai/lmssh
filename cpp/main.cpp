@@ -1,4 +1,6 @@
 #include "dslvm.hpp"
+#include "stdlib/invocation.hpp"
+#include "stdlib/result_contract.hpp"
 #include "host.hpp"
 #include "runner.hpp"
 #include "schema_embedded.hpp"
@@ -7,7 +9,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -42,22 +46,6 @@ int askpass(const std::string &prompt) {
   }
   std::puts(secret ? secret : "");
   return 0;
-}
-
-int report_ok(const std::string &result_json = "null") {
-  std::cout << "{\"ok\": true, \"result\": " << result_json << "}" << std::endl;
-  return 0;
-}
-
-int report_error(const std::string &phase, const dslvm::Error &e) {
-  std::cout << "{\"ok\": false, \"phase\": " << dslvm::json_escape(phase) << ", \"code\": " << dslvm::json_escape(e.code)
-            << ", \"message\": " << dslvm::json_escape(e.what());
-  if (e.has_location) {
-    std::cout << ", \"line\": " << e.line;
-    if (e.has_column) std::cout << ", \"column\": " << e.column;
-  }
-  std::cout << "}" << std::endl;
-  return e.code == "APP_FAIL" ? 4 : 3;
 }
 
 }  // namespace
@@ -106,27 +94,42 @@ int main(int argc, char **argv) {
   }
 
   int files_at = 2;
-  if (argc >= 2 && command == "--dry-run") {
-    lmssh::set_dry_run(true);
-    files_at = 3;
-  }
+  bool dry = argc >= 2 && command == "--dry-run";
+  if (dry) files_at = 3;
   if (argc <= files_at || std::string(argv[files_at - 1]) != "--lmcode") {
     std::cerr << kUsage;
-    return 2;
+    return dslvm::failure_frame("cli", dslvm::Error("CLI_USAGE", "expected [--dry-run] --lmcode FILE [FILE ...]"));
   }
   // Validate the whole invocation before any block can touch a remote machine.
   int end = files_at;
+  std::vector<std::string> files;
   for (; end < argc && std::string(argv[end]) != "--"; end++) {
     if (std::string(argv[end]).empty() || std::string(argv[end]).rfind("--", 0) == 0) {
       std::cerr << kUsage;
-      return 2;
+      return dslvm::failure_frame("cli", dslvm::Error("CLI_USAGE", "invalid program file argument"));
     }
+    files.push_back(argv[end]);
   }
-  if (end == files_at) {
+  if (files.empty()) {
     std::cerr << kUsage;
-    return 2;
+    return dslvm::failure_frame("cli", dslvm::Error("CLI_USAGE", "expected at least one program file"));
   }
   for (int i = end + 1; i < argc; i++) host.script_args.push_back(argv[i]);
+
+  std::optional<dslvm::InvocationResults> holder;
+  try {
+    if (dry && !std::getenv("LMCODE_INVOCATION_FILE")) holder.emplace(dslvm::InvocationResults::from_command(files, true));
+    else holder.emplace(dslvm::InvocationResults::from_command(files));
+  } catch (const dslvm::Error &error) {
+    std::cerr << kUsage;
+    return dslvm::failure_frame("cli", error);
+  }
+  auto &results = *holder;
+  if (dry && !results.dry()) {
+    std::cerr << kUsage;
+    return dslvm::failure_frame("cli", dslvm::Error("CLI_USAGE", "--dry-run contradicts real-mode invocation metadata"));
+  }
+  lmssh::set_dry_run(results.dry());
 
   const std::string schema(reinterpret_cast<const char *>(lmssh::embedded_schema), lmssh::embedded_schema_size);
   dslvm::Context context;
@@ -134,27 +137,41 @@ int main(int argc, char **argv) {
   context.set("keys", &host);
   context.set("io", &host);
   context.set("report", &host.report);
+  dslvm::ResultContract contract;
+  try {
+    contract = dslvm::ResultContract::from_schema(schema);
+  } catch (const dslvm::Error &error) {
+    results.fail(std::nullopt, "load", error);
+    return results.write_frame(std::cout);
+  }
   // Load and verify every file first: a missing or corrupt later file must not leave earlier blocks half-run.
-  std::vector<dslvm::Program> programs;
-  for (int i = files_at; i < end; i++) {
+  std::vector<std::pair<size_t, dslvm::Program>> programs;
+  for (const auto &part : results.registrations()) {
     try {
-      programs.push_back(dslvm::Program::load(dslvm::read_file(argv[i]), schema, reg));
+      programs.emplace_back(part.index, dslvm::Program::load(dslvm::read_file(part.file), schema, reg));
     } catch (const dslvm::Error &error) {
-      return report_error("load", error);
+      results.fail(part.index, "load", error);
+      return results.write_frame(std::cout);
+    } catch (const std::exception &error) {
+      results.fail(part.index, "load", dslvm::Error(error.what()));
+      return results.write_frame(std::cout);
     }
   }
-  dslvm::ResultSink sink;
-  reg.set_result_sink(&sink);
-  for (const auto &program : programs) {
-    sink.reset();
+  for (auto &[index, program] : programs) {
     try {
+      results.select(index, reg, contract);
       program.run(context, reg);
+      results.complete(index);
     } catch (const dslvm::Error &error) {
       host.shutdown();
-      return report_error("run", error);
+      results.fail(index, error.code == "APP_FAIL" ? "app" : "run", error);
+      break;
+    } catch (const std::exception &error) {
+      host.shutdown();
+      results.fail(index, "run", dslvm::Error(error.what()));
+      break;
     }
-    report_ok(sink.written() ? sink.json() : "null");
   }
   host.shutdown();
-  return 0;
+  return results.write_frame(std::cout);
 }
